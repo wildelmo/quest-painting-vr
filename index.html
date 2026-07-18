@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Splat Studio</title>
+    <style>
+      html, body { margin: 0; padding: 0; overflow: hidden; height: 100%; background: #bfeadf; }
+      #overlay {
+        position: absolute; top: 12px; left: 16px; z-index: 10;
+        font-family: 'Comic Sans MS', 'Chalkboard SE', 'Marker Felt', sans-serif;
+        color: #2b6e5c; pointer-events: none; user-select: none;
+      }
+      #overlay h1 { margin: 0; font-size: 22px; }
+      #overlay p { margin: 2px 0 0; font-size: 13px; opacity: 0.8; }
+    </style>
+  </head>
+  <body>
+    <div id="overlay">
+      <h1>🎨 Splat Studio</h1>
+      <p>Desktop preview: drag on canvas to paint · click a blob to pick color · right-drag to look around</p>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
