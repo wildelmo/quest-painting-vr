@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CANVAS, ROOM } from './constants.js';
+import { toyMat, glossMat } from './toyStyle.js';
 
 // Peel-off prints: smack the green button and a copy of your painting peels
 // off the canvas, floats out toward you, and can be grabbed and tacked onto
@@ -25,7 +26,7 @@ export class PrintManager {
     group.name = 'print';
     const paper = new THREE.Mesh(
       new THREE.BoxGeometry(CANVAS.width + 0.03, CANVAS.height + 0.03, 0.006),
-      new THREE.MeshToonMaterial({ color: '#ffffff' })
+      toyMat('#ffffff')
     );
     group.add(paper);
     const picture = new THREE.Mesh(
@@ -64,12 +65,9 @@ export class PrintManager {
       // Snap flat onto the wall, keep x/y, add a tack
       group.position.addScaledVector(this._wallNormal, -(dist - 0.012));
       group.quaternion.copy(this.galleryWall.quaternion);
-      const tack = new THREE.Mesh(
-        new THREE.SphereGeometry(0.014, 12, 8),
-        new THREE.MeshPhongMaterial({ color: ROOM.accentRed, shininess: 90 })
-      );
+      const tack = new THREE.Mesh(new THREE.SphereGeometry(0.021, 14, 10), glossMat(ROOM.accentRed));
       tack.scale.set(1, 1, 0.55);
-      tack.position.set(0, CANVAS.height / 2 + 0.005, 0.012);
+      tack.position.set(0, CANVAS.height / 2 + 0.005, 0.016);
       group.add(tack);
       group.userData.grabbable = false; // it's art now, it lives there
       return true;

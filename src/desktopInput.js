@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BRUSH } from './constants.js';
 
 // Desktop dev fallback so we can iterate without a headset: left-drag on the
-// canvas paints (hold Shift for a fat squishy stroke), click a palette blob to
+// canvas paints (hold Shift for a fat squishy stroke), click a paint bucket to
 // pick a color, click the green button to print, right-drag to look around.
 // This drives the same brush model inputs as VR — a virtual brush is placed at
 // the mouse hit point with a synthetic penetration depth.
@@ -45,14 +45,18 @@ export class DesktopInput {
     if (e.button === 2) { this.looking = true; return; }
     this._cast(e);
 
-    const blobHits = this.raycaster.intersectObjects(
-      this.easel.palette.wells.map((w) => w.mesh)
-    );
-    if (blobHits.length) {
-      const well = this.easel.palette.wells.find((w) => w.mesh === blobHits[0].object);
-      this.onDip(well.hex);
-      well.bounce = 1;
-      return;
+    const wells = this.easel.palette.wells;
+    const bucketHits = this.raycaster.intersectObjects(wells.map((w) => w.mesh));
+    if (bucketHits.length) {
+      // Buckets are groups; walk up from the hit child to the owning well
+      let obj = bucketHits[0].object;
+      let well = null;
+      while (obj && !(well = wells.find((w) => w.mesh === obj))) obj = obj.parent;
+      if (well) {
+        this.onDip(well.hex);
+        well.bounce = 1;
+        return;
+      }
     }
     if (this.raycaster.intersectObject(this.easel.button).length) {
       this.onButton();
