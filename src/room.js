@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ROOM } from './constants.js';
+import { toyMat } from './toyStyle.js';
 
 // Placeholder studio shell with the real art direction baked in: mint walls,
 // one coral accent wall, blond wood floor, soft haze, a sunny window with
@@ -13,23 +14,30 @@ export function buildRoom(scene) {
   scene.background = new THREE.Color(ROOM.fogColor);
   scene.fog = new THREE.Fog(ROOM.fogColor, 6, 16);
 
-  const mat = (color) => new THREE.MeshToonMaterial({ color });
+  // Big flat surfaces (walls, floor, ceiling, rug) stay flat-shaded: the banded
+  // toon gradient shows curved seams across large planes. Props use toyMat.
+  const flat = (color) => new THREE.MeshToonMaterial({ color });
+  const mat = (color) => toyMat(color);
 
   // Floor + rug
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(S, S), mat(ROOM.floor));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(S, S), flat(ROOM.floor));
   floor.rotation.x = -Math.PI / 2;
   scene.add(floor);
   // Painterly plank stripes: a few darker strips, cheap and cheerful
   for (let i = 0; i < 5; i++) {
-    const plank = new THREE.Mesh(new THREE.PlaneGeometry(S, 0.18), mat('#dda75c'));
+    const plank = new THREE.Mesh(new THREE.PlaneGeometry(S, 0.18), flat('#dda75c'));
     plank.rotation.x = -Math.PI / 2;
     plank.position.set(0, 0.002, -S / 2 + (i + 0.5) * (S / 5));
     scene.add(plank);
   }
-  const rug = new THREE.Mesh(new THREE.CircleGeometry(1.5, 40), mat(ROOM.rug));
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(1.5, 40), flat(ROOM.rug));
   rug.rotation.x = -Math.PI / 2;
   rug.position.set(0, 0.004, -0.4);
   scene.add(rug);
+  const rugBorder = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.72, 40), flat('#4fbfa4'));
+  rugBorder.rotation.x = -Math.PI / 2;
+  rugBorder.position.set(0, 0.004, -0.4);
+  scene.add(rugBorder);
 
   // Walls: back wall (behind easel) is the coral gallery wall
   const walls = [
@@ -40,22 +48,22 @@ export function buildRoom(scene) {
   ];
   let galleryWall = null;
   for (const w of walls) {
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(S, H), mat(w.color));
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(S, H), flat(w.color));
     wall.position.set(...w.pos);
     wall.rotation.y = w.rotY;
     scene.add(wall);
     if (w.color === ROOM.accentWall) galleryWall = wall;
   }
 
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(S, S), mat(ROOM.ceiling));
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(S, S), flat(ROOM.ceiling));
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = H;
   scene.add(ceiling);
 
   // Baseboard trim
   for (const w of walls) {
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(S, 0.14, 0.03), mat(ROOM.trim));
-    trim.position.set(w.pos[0], 0.07, w.pos[2]);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(S, 0.18, 0.05), mat(ROOM.trim));
+    trim.position.set(w.pos[0], 0.09, w.pos[2]);
     trim.rotation.y = w.rotY;
     trim.translateZ(0.015);
     scene.add(trim);
@@ -85,19 +93,19 @@ export function buildRoom(scene) {
     puff.position.set(x, y, 0.02);
     windowGroup.add(puff);
   }
-  const sill = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.09, 0.1), mat(ROOM.trim));
-  sill.position.y = -0.66;
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.13, 0.16), mat(ROOM.trim));
+  sill.position.y = -0.67;
   windowGroup.add(sill);
-  for (const [w, h, x, y] of [[1.75, 0.09, 0, 0.63], [0.09, 1.35, -0.83, 0], [0.09, 1.35, 0.83, 0], [0.06, 1.3, 0, 0]]) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.06), mat(ROOM.trim));
-    bar.position.set(x, y, 0.03);
+  for (const [w, h, x, y] of [[1.85, 0.13, 0, 0.65], [0.13, 1.4, -0.86, 0], [0.13, 1.4, 0.86, 0], [0.09, 1.35, 0, 0]]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.09), mat(ROOM.trim));
+    bar.position.set(x, y, 0.045);
     windowGroup.add(bar);
   }
   scene.add(windowGroup);
 
   // Gallery wall trim: a picture-rail so the tack zone reads as intentional
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(S * 0.8, 0.06, 0.04), mat(ROOM.trim));
-  rail.position.set(0, 2.4, -S / 2 + 0.03);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(S * 0.8, 0.1, 0.07), mat(ROOM.trim));
+  rail.position.set(0, 2.4, -S / 2 + 0.045);
   scene.add(rail);
 
   // Lighting: warm sun + mint sky bounce, flat and bright like the reference

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BRUSH, ROOM } from './constants.js';
+import { toyMat } from './toyStyle.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The visible brush. Origin = bristle base (ferrule mouth), bristles extend
@@ -23,44 +24,46 @@ export class Brush extends THREE.Group {
     this.name = 'brush';
     this.color = new THREE.Color('#ff3b30');
 
-    // Chunky cartoon handle: red with pink stripes, like the reference easel pole
-    const handleMat = new THREE.MeshToonMaterial({ color: ROOM.accentRed });
-    const stripeMat = new THREE.MeshToonMaterial({ color: ROOM.accentPink });
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.017, 0.17, 16), handleMat);
+    // Chunky cartoon handle: fat, red with pink stripes, big ball on the butt —
+    // proportioned like a toy, not a real brush
+    const handleMat = toyMat(ROOM.accentRed);
+    const stripeMat = toyMat(ROOM.accentPink);
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.025, 0.18, 18), handleMat);
     handle.geometry.rotateX(-Math.PI / 2);
-    handle.geometry.translate(0, 0, 0.115);
+    handle.geometry.translate(0, 0, 0.12);
     this.add(handle);
-    for (const z of [0.07, 0.115, 0.16]) {
-      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.0165, 0.018, 16), stripeMat);
+    for (const z of [0.075, 0.125, 0.175]) {
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.0255, 0.0255, 0.026, 18), stripeMat);
       stripe.geometry.rotateX(-Math.PI / 2);
       stripe.position.z = z;
       this.add(stripe);
     }
-    const butt = new THREE.Mesh(new THREE.SphereGeometry(0.016, 12, 8), handleMat);
-    butt.position.z = 0.2;
+    const butt = new THREE.Mesh(new THREE.SphereGeometry(0.028, 14, 10), handleMat);
+    butt.position.z = 0.215;
     this.add(butt);
 
-    const ferrule = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.012, 0.014, 0.03, 16),
-      new THREE.MeshToonMaterial({ color: '#f2c14e' })
-    );
+    const gold = toyMat('#f2c14e');
+    const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.021, 0.035, 18), gold);
     ferrule.geometry.rotateX(-Math.PI / 2);
-    ferrule.geometry.translate(0, 0, 0.015);
+    ferrule.geometry.translate(0, 0, 0.0175);
     this.add(ferrule);
+    const ferruleRim = new THREE.Mesh(new THREE.TorusGeometry(0.017, 0.004, 8, 18), gold);
+    ferruleRim.position.z = 0.002;
+    this.add(ferruleRim);
 
     // Bristle tip — shows the loaded paint color across the whole tip so kids
     // always know what they're about to get
-    this.tipMaterial = new THREE.MeshToonMaterial({ color: this.color });
+    this.tipMaterial = toyMat(this.color);
     this.tipGroup = new THREE.Group();
     const bristles = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.004, 0.0125, BRUSH.bristleLength * 0.85, 14),
+      new THREE.CylinderGeometry(0.006, 0.017, BRUSH.bristleLength * 0.85, 16),
       this.tipMaterial
     );
     bristles.geometry.rotateX(-Math.PI / 2);
     bristles.geometry.translate(0, 0, -(BRUSH.bristleLength * 0.85) / 2);
     this.tipGroup.add(bristles);
-    const tipCap = new THREE.Mesh(new THREE.SphereGeometry(0.0055, 10, 8), this.tipMaterial);
-    tipCap.position.z = -BRUSH.bristleLength * 0.88;
+    const tipCap = new THREE.Mesh(new THREE.SphereGeometry(0.008, 12, 8), this.tipMaterial);
+    tipCap.position.z = -BRUSH.bristleLength * 0.87;
     this.tipGroup.add(tipCap);
     this.add(this.tipGroup);
 

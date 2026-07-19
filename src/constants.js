@@ -9,8 +9,8 @@ export const BRUSH = {
   maxSquishDepth: 0.05,    // penetration depth that counts as a full squish
   minRadius: 0.005,        // dab radius (m) at feather-light touch
   maxRadius: 0.026,        // dab radius (m) at full squish
-  minAlpha: 0.28,          // dab opacity at light touch (dwell builds it up)
-  maxAlpha: 0.9,           // dab opacity at full squish
+  minAlpha: 0.34,          // dab opacity at light touch (dwell builds it up)
+  maxAlpha: 0.96,          // dab opacity at full squish
   radiusCurve: 0.8,        // pow() exponent shaping squish → radius
   dabSpacing: 0.35,        // dabs are stamped every (radius * this) along a stroke
   maxDabsPerFrame: 80,     // hard cap so a fast swipe can't tank the frame
@@ -41,16 +41,16 @@ export const HAPTICS = {
 
 // Candy palette — punchy, kid-first, reads instantly at arm's length
 export const PAINT_COLORS = [
-  '#ff3b30', // cherry red
-  '#ff9500', // orange pop
-  '#ffd60a', // banana yellow
-  '#34c759', // gumball green
-  '#32ade6', // sky blue
-  '#5856d6', // grape
-  '#ff6fb5', // bubblegum pink
-  '#8d5a3b', // chocolate
+  '#ff2438', // cherry red
+  '#ff8a00', // orange pop
+  '#ffd400', // banana yellow
+  '#1fd75c', // gumball green
+  '#18b4ff', // sky blue
+  '#6a4df5', // grape
+  '#ff53ab', // bubblegum pink
+  '#8a4f2c', // chocolate
   '#ffffff', // marshmallow
-  '#3a3a3c', // licorice (soft black)
+  '#33343a', // licorice (soft black)
 ];
 
 // Room / art direction (from the Vacation Simulator reference: mint haze,
@@ -66,6 +66,7 @@ export const ROOM = {
   fogColor: '#cdeee2',
   trim: '#fdf8ee',
   easelWood: '#d9a05b',
+  easelWoodDark: '#b57e40',
   accentRed: '#ff3b30',
   accentPink: '#ff9ecb',
 };

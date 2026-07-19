@@ -44,8 +44,9 @@ path, capped at 80/frame. Unity equivalent: blit dabs into a RenderTexture.
 - **Grab**: grip OR trigger both grab (kids squeeze everything). The brush
   snaps into a canonical comfortable pose, never an awkward grab offset.
   Releasing the brush sends it home to its cup.
-- **Color**: dip the brush tip into a palette blob. The blob squash-bounces,
-  wet-squish sound, haptic thump, whole bristle tip shows the color. No UI.
+- **Color**: dunk the brush tip into a paint bucket. The paint sloshes and the
+  bucket squash-bounces, wet-squish sound, haptic thump, whole bristle tip
+  shows the color. No UI.
 - **Print**: smack the big green button → the painting peels off the canvas
   (0.7 s ease-out + wobble), floats in air, grabbable. Release it near the
   gallery wall → snaps flat with a red tack and becomes permanent art.
@@ -58,8 +59,18 @@ path, capped at 80/frame. Unity equivalent: blit dabs into a RenderTexture.
 
 From the Vacation Simulator reference: mint walls + one coral accent wall,
 blond wood, red-with-pink-stripes accent (easel mast, brush handle), zero
-outlines, chunky rounded proportions, mint distance haze, white glove hands,
-candy-gloss paint blobs. Palette: 10 punchy colors (see `PAINT_COLORS`).
+outlines, mint distance haze, white glove hands. Palette: 10 punchy colors
+(see `PAINT_COLORS`).
+
+Owlchemy proportion rules (see `src/toyStyle.js`): nothing thinner than a
+wrist — legs, mast, frame, and handles are 2-3× real-world thickness with
+rounded edges; every joint gets a big ball knob; buttons are mushroom domes
+on fat bases. All toon materials share a 4-band gradient ramp so shading
+reads as soft candy bands, not flat color (big flat room planes stay
+ungraded — the bands show seams across large surfaces). Paint lives in
+sloshy overfull buckets: cream pot, candy label band in the paint color,
+glossy slightly-emissive meniscus bulging above the rim, a drip down the
+side; dipping sloshes the surface and squash-bounces the bucket.
 
 ## Sounds
 
