@@ -38,6 +38,24 @@ function makeDabTexture() {
   return tex;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// F3 persistence helper. WebGL reads/writes framebuffers bottom-up (row 0 is the
+// BOTTOM of the image), while <canvas> ImageData / PNG are top-down (row 0 is the
+// TOP). flipRowsRGBA converts between the two so a persisted PNG is a correctly
+// oriented image AND the exportPixels() → PNG → importPixels() round trip is
+// pixel-exact. Used only on the debounced persistence path (never per frame).
+// ─────────────────────────────────────────────────────────────────────────────
+function flipRowsRGBA(src, width, height) {
+  const rowBytes = width * 4;
+  const out = new Uint8Array(src.length);
+  for (let y = 0; y < height; y++) {
+    const from = y * rowBytes;
+    const to = (height - 1 - y) * rowBytes;
+    out.set(src.subarray(from, from + rowBytes), to);
+  }
+  return out;
+}
+
 /**
  * Pure step/spacing math for a stroke — NO three.js / GPU dependency, so it is
  * unit-testable in isolation (E11 hook). `stampStroke` calls this.
@@ -236,5 +254,59 @@ export class PaintSurface {
       r.render(this.copyScene, this.stampCamera);
     });
     return copy;
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // F3 persistence: pixel export/import. Both are ADDITIVE — they touch no
+  // existing state and leave the public stamp/snapshot API unchanged.
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Read the painting's pixels off the GPU (RGBA8), returned top-down so the
+   * buffer drops straight into a <canvas> ImageData / PNG.
+   *
+   * ⚠️ This is a SYNCHRONOUS GPU readback (`readRenderTargetPixels`) and stalls
+   * the pipeline — it is ONLY legal on the debounced persistence / camera-capture
+   * path (see ROADMAP "No mid-session GPU readbacks"). Never call it per frame.
+   *
+   * @returns {{ width:number, height:number, pixels:Uint8Array }} top-down RGBA.
+   */
+  exportPixels() {
+    const { width, height } = this.rt;
+    const raw = new Uint8Array(width * height * 4);
+    // Origin (0,0) = bottom-left; rows come back bottom-up.
+    this.renderer.readRenderTargetPixels(this.rt, 0, 0, width, height, raw);
+    return { width, height, pixels: flipRowsRGBA(raw, width, height) };
+  }
+
+  /**
+   * Blit a top-down RGBA image back into the paint RT (F3 restore / E13
+   * context-restore). Reuses the fullscreen-quad copy pass, so a source whose
+   * dimensions differ from the current RT is rescaled by the linear blit rather
+   * than rejected — resolution can change between saves without data loss.
+   *
+   * @param image {{ width:number, height:number, pixels:Uint8Array|Uint8ClampedArray }}
+   *        top-down RGBA, as produced by exportPixels() / decoded from a PNG.
+   */
+  importPixels(image) {
+    const { width, height, pixels } = image;
+    // Back to bottom-up for the DataTexture (DataTexture ignores flipY, so the
+    // row order must already match the GL sampling convention).
+    const bottomUp = flipRowsRGBA(pixels, width, height);
+    const tex = new THREE.DataTexture(bottomUp, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    // Match the RT texture's color space so the copy introduces no color shift.
+    tex.colorSpace = this.rt.texture.colorSpace;
+    tex.needsUpdate = true;
+
+    const prevMap = this.copyMaterial.map;
+    this.copyMaterial.map = tex;
+    this._withTarget(this.rt, (r) => {
+      r.render(this.copyScene, this.stampCamera);
+    });
+    this.copyMaterial.map = prevMap;
+    tex.dispose();
   }
 }

@@ -9,6 +9,8 @@ import { PrintManager } from './prints.js';
 import { VrInput } from './vrInput.js';
 import { DesktopInput } from './desktopInput.js';
 import { Sfx } from './audio.js';
+import { bus, progress, EVENTS } from './eventBus.js';
+import { createPersistence } from './persistence.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -30,7 +32,7 @@ window.addEventListener('resize', () => {
 });
 
 // ── World ────────────────────────────────────────────────────────────────────
-const { galleryWall } = buildRoom(scene);
+const { galleryWall, update: updateRoom } = buildRoom(scene);
 
 const easel = new Easel(renderer);
 easel.position.set(0, 0, -0.9); // arm's reach from room center
@@ -46,6 +48,19 @@ const prints = new PrintManager(scene, galleryWall);
 const sfx = new Sfx(camera);
 sfx.attachUnlock(renderer); // (E10) unlock/resume audio on first gesture + XR visibility
 
+// (F3/E13) Persistence — a kid's art survives closing the headset and a WebGL
+// context loss. attach() wires webglcontextlost/restored + beforeunload; init()
+// opens IndexedDB; restore() blits the last saved painting back into the canvas.
+const persistence = createPersistence({ renderer, paintSurface: easel.paintSurface });
+persistence.attach();
+(async () => {
+  await persistence.init();
+  await persistence.restore();
+})();
+
+// (F2) Dev hook: poke the event bus / progress / persistence from chrome://inspect.
+if (typeof window !== 'undefined') window.__splat = { bus, progress, persistence };
+
 function sendBrushHome() {
   easel.brushHome.getWorldPosition(brush.position);
   easel.brushHome.getWorldQuaternion(brush.quaternion);
@@ -57,6 +72,8 @@ const lastUV = { u: 0, v: 0 };
 let wasPainting = false;
 let dipCooldown = 0;
 let buttonCooldown = 0;
+// Reused payload for the hot `painted` event — allocation-free per frame.
+const _painted = { u: 0, v: 0, squish: 0, radius: 0, alpha: 1, color: null, isStart: false };
 
 function applyStroke(c, isStart) {
   if (isStart) {
@@ -67,6 +84,17 @@ function applyStroke(c, isStart) {
   easel.paintSurface.stampStroke(lastUV, c, c.radius, brush.color, c.alpha);
   lastUV.u = c.u;
   lastUV.v = c.v;
+
+  // (F2) broadcast the stroke + (F3) schedule a debounced save.
+  _painted.u = c.u;
+  _painted.v = c.v;
+  _painted.squish = c.squish;
+  _painted.radius = c.radius;
+  _painted.alpha = c.alpha;
+  _painted.color = brush.color;
+  _painted.isStart = isStart;
+  bus.emit(EVENTS.PAINTED, _painted);
+  persistence.scheduleSave();
 }
 
 function doPrint() {
@@ -75,7 +103,8 @@ function doPrint() {
   easel.pressButton();
   sfx.play('pop', easel.button);
   const rt = easel.paintSurface.snapshot(); // caller owns the render target (E2)
-  prints.spawn(rt, easel.canvasMesh);
+  const print = prints.spawn(rt, easel.canvasMesh);
+  bus.emit(EVENTS.PRINTED, { print, canvasMesh: easel.canvasMesh });
   sfx.play('peel', easel.canvasMesh);
 }
 
@@ -85,6 +114,8 @@ const vr = new VrInput(renderer, scene, {
   onGrab: (obj, hand) => {
     vr.pulse(hand, 0.4, 30);
     if (obj !== brush) sfx.play('peel', obj, { volume: 0.4 });
+    const kind = obj === brush ? 'brush' : obj.userData.print ? 'print' : 'object';
+    bus.emit(EVENTS.GRABBED, { object: obj, hand, kind });
   },
   onRelease: (obj, hand) => {
     if (obj === brush) {
@@ -97,8 +128,11 @@ const vr = new VrInput(renderer, scene, {
       if (prints.release(obj)) {
         sfx.play('tack', obj);
         vr.pulse(hand, HAPTICS.button, 60);
+        bus.emit(EVENTS.TACKED, { object: obj, hand });
       }
     }
+    const kind = obj === brush ? 'brush' : obj.userData.print ? 'print' : 'object';
+    bus.emit(EVENTS.RELEASED, { object: obj, hand, kind });
   },
 });
 
@@ -112,6 +146,7 @@ const desktop = new DesktopInput(renderer, camera, {
   onDip: (hex) => {
     brush.setColor(hex);
     sfx.play('dip', easel.palette);
+    bus.emit(EVENTS.DIPPED, { color: hex });
   },
   onButton: doPrint,
 });
@@ -153,6 +188,7 @@ renderer.setAnimationLoop(() => {
         brush.setColor(hex);
         sfx.play('dip', easel.palette);
         vr.pulse(holdingHand, HAPTICS.dip, 60);
+        bus.emit(EVENTS.DIPPED, { color: hex });
       }
     }
     if (buttonCooldown <= 0 && easel.isPressingButton(tipWorld)) doPrint();
@@ -175,6 +211,7 @@ renderer.setAnimationLoop(() => {
   brush.update(dt, contact.contact ? contact.squish : 0);
   easel.update(dt);
   prints.update(dt);
+  updateRoom(dt);
 
   renderer.render(scene, camera);
 });
