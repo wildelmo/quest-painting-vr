@@ -2,7 +2,9 @@
 
 A bright, cartoonish VR painting studio for Quest, built on WebXR + three.js.
 Squishy brush, candy palette, peel-off prints you tack on the wall.
-See `DESIGN.md` for the mechanics spec.
+See `DESIGN.md` for the mechanics spec, `ROADMAP.md` for the production plan
+(1/10 → 10/10), and `docs/` for the art direction, hero-machine, stage, and
+motion specs.
 
 ## Run it
 
