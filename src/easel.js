@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { CANVAS, ROOM } from './constants.js';
 import { PaintSurface } from './paintSurface.js';
 import { Palette } from './palette.js';
-import { toyMat, glossMat, knob } from './toyStyle.js';
+import { toyMat, glossMat, knob, shadowBlob } from './toyStyle.js';
 
 // The easel assembly, Owlchemy-proportioned: nothing thinner than a wrist.
 // Fat rounded A-frame legs with ball feet, big knobs at every joint, a wide
@@ -123,6 +123,21 @@ export class Easel extends THREE.Group {
     this.button.position.set(-0.42, this._buttonRestY, 0.2);
     this.add(this.button);
     this.buttonAnim = 0;
+
+    // Contact-shadow blobs so the easel touches the ground instead of floating
+    // (§6 / §7 #2). Positioned under where the feet ACTUALLY render — the feet
+    // are known to be mis-placed (Phase-1 bug), so these match the current foot
+    // x/z above (front feet at x±0.575, z0; back foot at 0,-0.62), NOT the ideal
+    // leg-base positions. The easel stands on the rug (y≈0.004), so the blobs
+    // sit at y≈0.006 to clear it; depthWrite is off so there's no z-fighting.
+    const pool = shadowBlob(0.62, 0.16); // faint pool tying the whole footprint down
+    pool.position.set(0, 0.005, -0.2);
+    this.add(pool);
+    for (const [bx, bz] of [[-0.575, 0], [0.575, 0], [0, -0.62]]) {
+      const blob = shadowBlob(0.12, 0.4); // one soft, darker blob under each foot
+      blob.position.set(bx, 0.006, bz);
+      this.add(blob);
+    }
 
     this._buttonWorld = new THREE.Vector3();
   }

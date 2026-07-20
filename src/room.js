@@ -108,14 +108,16 @@ export function buildRoom(scene) {
   rail.position.set(0, 2.4, -S / 2 + 0.045);
   scene.add(rail);
 
-  // Lighting: warm sun + mint sky bounce, flat and bright like the reference
-  const hemi = new THREE.HemisphereLight('#fff3d6', '#9fd9c6', 1.1);
+  // Lighting (§6): one warm key + a gentle hemi, NO ambient. The old flat 0.5
+  // ambient + hemi 1.1 + key 1.6 over-lit everything into the top toon bands so
+  // the ramp never showed. Dropping ambient and halving the fills lets undersides
+  // fall a full band darker; the warm-wood hemi ground bounce (not mint, which
+  // reads chalky) keeps the shadow side warm.
+  const hemi = new THREE.HemisphereLight('#fff3d6', '#d9be9a', 0.55);
   scene.add(hemi);
-  const sunLight = new THREE.DirectionalLight('#fff1c9', 1.6);
+  const sunLight = new THREE.DirectionalLight('#fff1c9', 0.9);
   sunLight.position.set(-3, 4, 2);
   scene.add(sunLight);
-  const fill = new THREE.AmbientLight('#d8f2e8', 0.5);
-  scene.add(fill);
 
   return { galleryWall };
 }

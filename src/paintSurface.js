@@ -7,7 +7,19 @@ import { BRUSH, CANVAS } from './constants.js';
 // sessions on Quest) — everything stays on the GPU. Because dabs accumulate
 // with alpha blending, dwell-time saturation falls out for free, exactly like
 // the Vacation Simulator "transparency gradient" behavior.
+//
+// F1: a whole stroke's dabs are written into ONE THREE.InstancedMesh and drawn
+// with a SINGLE renderer.render() call, instead of one render() per dab (which
+// tanked the Quest frame time — the old loop could issue up to 80 renders per
+// stampStroke, and Phase-2 features like kaleidoscope×8 would have multiplied
+// that). Per-instance color AND alpha plumbing is built in now so per-dab
+// color paints (rainbow / Unicorn Juice, Phase 2) drop in without a rewrite.
 // ─────────────────────────────────────────────────────────────────────────────
+
+// Reused scratch objects — stampStroke is not reentrant, so module-level is safe
+// and keeps the hot path allocation-free.
+const _dabDummy = new THREE.Object3D();
+const _dabColor = new THREE.Color();
 
 function makeDabTexture() {
   // One-time gradient generation on a 2D canvas is fine; it's re-uploaded once.
@@ -26,6 +38,27 @@ function makeDabTexture() {
   return tex;
 }
 
+/**
+ * Pure step/spacing math for a stroke — NO three.js / GPU dependency, so it is
+ * unit-testable in isolation (E11 hook). `stampStroke` calls this.
+ *
+ * @param from   {u,v} start in UV space [0,1]²
+ * @param to     {u,v} end in UV space [0,1]²
+ * @param radius dab radius in meters
+ * @param width  canvas width in meters
+ * @param height canvas height in meters
+ * @returns { steps, spacing, dist } — dist in meters, spacing in meters,
+ *          steps clamped to [1, BRUSH.maxDabsPerFrame].
+ */
+export function planStroke(from, to, radius, width, height) {
+  const du = (to.u - from.u) * width;
+  const dv = (to.v - from.v) * height;
+  const dist = Math.hypot(du, dv);
+  const spacing = Math.max(radius * BRUSH.dabSpacing, 0.0015);
+  const steps = Math.min(Math.max(1, Math.ceil(dist / spacing)), BRUSH.maxDabsPerFrame);
+  return { steps, spacing, dist };
+}
+
 export class PaintSurface {
   constructor(renderer) {
     this.renderer = renderer;
@@ -42,18 +75,64 @@ export class PaintSurface {
       generateMipmaps: false,
     });
 
-    // Stamp scene: an ortho camera over UV space [0,1]² and a single quad we
-    // reposition for every dab.
+    // Stamp scene: an ortho camera over UV space [0,1]² and ONE instanced quad
+    // that holds every dab of a stroke, drawn in a single render() call.
     this.stampScene = new THREE.Scene();
     this.stampCamera = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
+
+    const maxDabs = BRUSH.maxDabsPerFrame;
+    this.maxDabs = maxDabs;
+
+    this.dabGeometry = new THREE.PlaneGeometry(1, 1);
+    // Per-instance alpha lives in a custom InstancedBufferAttribute consumed by
+    // the material below (per-instance color rides three's setColorAt path).
+    this._dabAlphas = new Float32Array(maxDabs);
+    this.dabGeometry.setAttribute(
+      'aDabAlpha',
+      new THREE.InstancedBufferAttribute(this._dabAlphas, 1).setUsage(THREE.DynamicDrawUsage)
+    );
+
     this.dabMaterial = new THREE.MeshBasicMaterial({
       map: makeDabTexture(),
       transparent: true,
       depthTest: false,
       depthWrite: false,
     });
-    this.dab = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.dabMaterial);
-    this.stampScene.add(this.dab);
+    // Inject per-instance color + alpha into the stock MeshBasic shader:
+    //  - `vColor` is produced by three's USE_INSTANCING_COLOR path in the
+    //    vertex stage (from instanceColor / setColorAt) but this three build
+    //    does NOT consume it in the fragment stage unless vertexColors is on,
+    //    so we forward + multiply it ourselves.
+    //  - `aDabAlpha` is our own per-instance attribute; it multiplies the dab
+    //    texture's soft falloff so alpha accumulation matches the old per-dab
+    //    `material.opacity = alpha` behavior exactly.
+    this.dabMaterial.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nattribute float aDabAlpha;\nvarying float vDabAlpha;'
+        )
+        .replace('#include <color_vertex>', '#include <color_vertex>\n\tvDabAlpha = aDabAlpha;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nvarying vec4 vColor;\nvarying float vDabAlpha;'
+        )
+        .replace(
+          '#include <map_fragment>',
+          '#include <map_fragment>\n\tdiffuseColor.rgb *= vColor.rgb;\n\tdiffuseColor.a *= vDabAlpha;'
+        );
+    };
+
+    this.dabMesh = new THREE.InstancedMesh(this.dabGeometry, this.dabMaterial, maxDabs);
+    this.dabMesh.frustumCulled = false;
+    this.dabMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // Allocate instanceColor (setColorAt) so USE_INSTANCING_COLOR is defined and
+    // `vColor` exists at shader-compile time. Seeded white; overwritten per dab.
+    const white = _dabColor.setRGB(1, 1, 1);
+    for (let i = 0; i < maxDabs; i++) this.dabMesh.setColorAt(i, white);
+    this.dabMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.stampScene.add(this.dabMesh);
 
     // Fullscreen quad used for snapshots (prints) and background fills
     this.copyScene = new THREE.Scene();
@@ -97,36 +176,53 @@ export class PaintSurface {
     });
   }
 
-  /** Stamp a line of dabs from uv A to uv B (each {u,v}), in one RT pass. */
+  /**
+   * Stamp a line of dabs from uv A to uv B (each {u,v}), in ONE RT pass.
+   * Signature and visual result are identical to the pre-F1 per-dab loop.
+   */
   stampStroke(from, to, radius, color, alpha) {
-    const du = (to.u - from.u) * this.width;
-    const dv = (to.v - from.v) * this.height;
-    const dist = Math.hypot(du, dv);
-    const spacing = Math.max(radius * BRUSH.dabSpacing, 0.0015);
-    const steps = Math.min(Math.max(1, Math.ceil(dist / spacing)), BRUSH.maxDabsPerFrame);
+    const { steps } = planStroke(from, to, radius, this.width, this.height);
 
-    this.dabMaterial.color.set(color);
-    this.dabMaterial.opacity = alpha;
     // Dab is sized in meters, converted to UV units per-axis so strokes stay
     // round on a non-square canvas.
     const sx = (radius * 2) / this.width;
     const sy = (radius * 2) / this.height;
+    _dabColor.set(color);
+
+    // Write one instance per dab. We start at i=1 (t>0) so we never re-stamp the
+    // seam already laid down by the previous call's endpoint — same as before.
+    for (let i = 1; i <= steps; i++) {
+      const idx = i - 1;
+      const t = i / steps;
+      _dabDummy.position.set(
+        from.u + (to.u - from.u) * t,
+        from.v + (to.v - from.v) * t,
+        0
+      );
+      _dabDummy.scale.set(sx, sy, 1);
+      _dabDummy.updateMatrix();
+      this.dabMesh.setMatrixAt(idx, _dabDummy.matrix);
+      this.dabMesh.setColorAt(idx, _dabColor);
+      this._dabAlphas[idx] = alpha;
+    }
+
+    // Only the first `steps` instances draw; they draw in index (path) order so
+    // overlapping dabs alpha-blend exactly like the old sequential loop.
+    this.dabMesh.count = steps;
+    this.dabMesh.instanceMatrix.needsUpdate = true;
+    this.dabMesh.instanceColor.needsUpdate = true;
+    this.dabGeometry.getAttribute('aDabAlpha').needsUpdate = true;
 
     this._withTarget(this.rt, (r) => {
-      for (let i = 1; i <= steps; i++) {
-        const t = i / steps;
-        this.dab.position.set(
-          from.u + (to.u - from.u) * t,
-          from.v + (to.v - from.v) * t,
-          0
-        );
-        this.dab.scale.set(sx, sy, 1);
-        r.render(this.stampScene, this.stampCamera);
-      }
+      r.render(this.stampScene, this.stampCamera);
     });
   }
 
-  /** Copy the current painting into a fresh texture (for peel-off prints). */
+  /**
+   * Copy the current painting into a fresh render target (for peel-off prints).
+   * Returns the WebGLRenderTarget itself so the caller OWNS it and can dispose
+   * it (E2 leak fix). Its texture is still reachable as `rt.texture`.
+   */
   snapshot() {
     const copy = new THREE.WebGLRenderTarget(this.rt.width, this.rt.height, {
       depthBuffer: false,
@@ -139,6 +235,6 @@ export class PaintSurface {
     this._withTarget(copy, (r) => {
       r.render(this.copyScene, this.stampCamera);
     });
-    return copy.texture;
+    return copy;
   }
 }

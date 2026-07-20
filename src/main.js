@@ -44,6 +44,7 @@ scene.add(brush);
 
 const prints = new PrintManager(scene, galleryWall);
 const sfx = new Sfx(camera);
+sfx.attachUnlock(renderer); // (E10) unlock/resume audio on first gesture + XR visibility
 
 function sendBrushHome() {
   easel.brushHome.getWorldPosition(brush.position);
@@ -73,8 +74,8 @@ function doPrint() {
   buttonCooldown = 1.2;
   easel.pressButton();
   sfx.play('pop', easel.button);
-  const texture = easel.paintSurface.snapshot();
-  prints.spawn(texture, easel.canvasMesh);
+  const rt = easel.paintSurface.snapshot(); // caller owns the render target (E2)
+  prints.spawn(rt, easel.canvasMesh);
   sfx.play('peel', easel.canvasMesh);
 }
 
@@ -131,7 +132,7 @@ renderer.setAnimationLoop(() => {
     brush.visible = true;
     computeBrushContact(brush, easel.canvasMesh, easel.paintSurface, contact);
 
-    if (contact.contact) {
+    if (contact.contact && vr.sessionVisible) {
       applyStroke(contact, !wasPainting);
       vr.pulse(holdingHand, HAPTICS.strokeBase + HAPTICS.strokeScale * contact.squish, 30);
       wasPainting = true;

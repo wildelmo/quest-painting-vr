@@ -10,6 +10,11 @@ import { toyMat, glossMat } from './toyStyle.js';
 
 const PEEL_TIME = 0.7;
 
+// Hard cap on live prints (E2). Each print pins a full-res snapshot RT (~3.2 MB
+// on Quest 2), so an unbounded pile crashes the headset when a kid mashes the
+// print button. When spawning would exceed this, the oldest print is disposed.
+const MAX_PRINTS = 24;
+
 export class PrintManager {
   constructor(scene, galleryWall) {
     this.scene = scene;
@@ -20,8 +25,18 @@ export class PrintManager {
     this._tmp = new THREE.Vector3();
   }
 
-  /** Spawn a print of `texture` starting at the canvas mesh's world pose. */
-  spawn(texture, canvasMesh) {
+  /**
+   * Spawn a print starting at the canvas mesh's world pose.
+   * @param rt WebGLRenderTarget from `PaintSurface.snapshot()`. We read
+   *           `rt.texture` for the picture and STORE the rt so it can be
+   *           disposed when the print is removed (E2 leak fix).
+   */
+  spawn(rt, canvasMesh) {
+    // Enforce the live-print cap before adding (E2): evict oldest-first.
+    while (this.prints.length >= MAX_PRINTS) {
+      this._disposePrint(this.prints.shift());
+    }
+
     const group = new THREE.Group();
     group.name = 'print';
     const paper = new THREE.Mesh(
@@ -31,7 +46,7 @@ export class PrintManager {
     group.add(paper);
     const picture = new THREE.Mesh(
       new THREE.PlaneGeometry(CANVAS.width, CANVAS.height),
-      new THREE.MeshBasicMaterial({ map: texture })
+      new THREE.MeshBasicMaterial({ map: rt.texture })
     );
     picture.position.z = 0.0035;
     group.add(picture);
@@ -51,8 +66,29 @@ export class PrintManager {
     );
 
     this.scene.add(group);
-    this.prints.push({ group, t: 0, start, end, startQuat, endQuat, peeling: true });
+    this.prints.push({ group, rt, t: 0, start, end, startQuat, endQuat, peeling: true });
     return group;
+  }
+
+  /** Free a print's GPU resources: meshes (geometry + material) and its RT. */
+  _disposePrint(p) {
+    if (!p) return;
+    this.scene.remove(p.group);
+    p.group.traverse((obj) => {
+      if (!obj.isMesh) return;
+      obj.geometry?.dispose();
+      const m = obj.material;
+      if (Array.isArray(m)) m.forEach((mm) => mm?.dispose());
+      else m?.dispose();
+    });
+    p.rt?.dispose();
+    p.rt = null;
+  }
+
+  /** Tear down every print — call on manager destroy / scene teardown. */
+  dispose() {
+    for (const p of this.prints) this._disposePrint(p);
+    this.prints.length = 0;
   }
 
   /** Called when the player releases a grabbed print. */
@@ -70,6 +106,10 @@ export class PrintManager {
       tack.position.set(0, CANVAS.height / 2 + 0.005, 0.016);
       group.add(tack);
       group.userData.grabbable = false; // it's art now, it lives there
+      // TODO(phase0): downscale tacked prints to 512 — a wall print no longer
+      // needs the full-res snapshot RT. Blitting into a 512-wide RT and
+      // disposing the full-res one needs a renderer (which PrintManager does
+      // not hold); see report for the wiring. Leak fix + cap stand without it.
       return true;
     }
     return false;
