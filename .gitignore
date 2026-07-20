@@ -3,3 +3,7 @@ dist/
 .playwright-mcp/
 .DS_Store
 *.local
+
+# Playwright e2e output
+test-results/
+playwright-report/
