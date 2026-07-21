@@ -6,6 +6,7 @@ import { Easel } from './easel.js';
 import { Brush } from './brush.js';
 import { computeBrushContact, makeContactResult } from './brushModel.js';
 import { PrintManager } from './prints.js';
+import { FloodBucket } from './floodBucket.js';
 import { VrInput } from './vrInput.js';
 import { DesktopInput } from './desktopInput.js';
 import { Sfx } from './audio.js';
@@ -42,6 +43,12 @@ brush.userData.snapToHand = true;
 sendBrushHome();
 scene.add(brush);
 
+// Fresh-start bucket on the floor beside the easel: it mirrors the brush's
+// color; dunk the brush in it to flood the whole canvas with that color
+const floodBucket = new FloodBucket('#' + brush.color.getHexString());
+floodBucket.position.set(-0.85, 0, -0.5);
+scene.add(floodBucket);
+
 const prints = new PrintManager(scene, galleryWall);
 const sfx = new Sfx(camera);
 
@@ -56,6 +63,13 @@ const lastUV = { u: 0, v: 0 };
 let wasPainting = false;
 let dipCooldown = 0;
 let buttonCooldown = 0;
+let floodCooldown = 0;
+let strokeLoop = null;
+
+function setBrushColor(hex) {
+  brush.setColor(hex);
+  floodBucket.setColor(hex);
+}
 
 function applyStroke(c, isStart) {
   if (isStart) {
@@ -76,6 +90,14 @@ function doPrint() {
   const texture = easel.paintSurface.snapshot();
   prints.spawn(texture, easel.canvasMesh);
   sfx.play('peel', easel.canvasMesh);
+}
+
+function doFlood() {
+  if (floodCooldown > 0) return;
+  floodCooldown = 1.5;
+  floodBucket.splash();
+  easel.paintSurface.startFlood('#' + brush.color.getHexString());
+  sfx.play('dip', floodBucket, { volume: 1, rate: 0.7 });
 }
 
 // ── Input ────────────────────────────────────────────────────────────────────
@@ -109,10 +131,19 @@ const desktop = new DesktopInput(renderer, camera, {
     wasPainting = true;
   },
   onDip: (hex) => {
-    brush.setColor(hex);
+    setBrushColor(hex);
     sfx.play('dip', easel.palette);
   },
   onButton: doPrint,
+  floodBucket,
+  onFlood: doFlood,
+});
+
+// Desktop: S saves the painting as a PNG (no keyboard in the headset)
+window.addEventListener('keydown', (e) => {
+  if ((e.key === 's' || e.key === 'S') && !renderer.xr.isPresenting) {
+    easel.paintSurface.savePNG();
+  }
 });
 
 // ── Frame loop ───────────────────────────────────────────────────────────────
@@ -125,6 +156,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   dipCooldown = Math.max(0, dipCooldown - dt);
   buttonCooldown = Math.max(0, buttonCooldown - dt);
+  floodCooldown = Math.max(0, floodCooldown - dt);
 
   const holdingHand = vr.handHolding(brush);
   if (holdingHand) {
@@ -149,12 +181,16 @@ renderer.setAnimationLoop(() => {
       const hex = easel.palette.tryDip(tipWorld);
       if (hex) {
         dipCooldown = 0.35;
-        brush.setColor(hex);
+        setBrushColor(hex);
         sfx.play('dip', easel.palette);
         vr.pulse(holdingHand, HAPTICS.dip, 60);
       }
     }
     if (buttonCooldown <= 0 && easel.isPressingButton(tipWorld)) doPrint();
+    if (floodCooldown <= 0 && floodBucket.isDunking(tipWorld)) {
+      doFlood();
+      vr.pulse(holdingHand, HAPTICS.dip, 80);
+    }
   } else if (!renderer.xr.isPresenting) {
     // Desktop: nothing to do, painting is mouse-driven
   } else {
@@ -171,8 +207,23 @@ renderer.setAnimationLoop(() => {
     }
   }
 
+  // Looping slosh while the brush is dragging on the canvas, pitch and
+  // volume riding the squish (desktop uses its synthetic squish levels)
+  const paintingNow = (holdingHand && contact.contact) || (!renderer.xr.isPresenting && desktop.painting);
+  const loopSquish = holdingHand ? contact.squish : (desktop.fat ? 0.85 : 0.35);
+  if (paintingNow) {
+    if (!strokeLoop) strokeLoop = sfx.startLoop('stroke', easel.canvasMesh, { volume: 0.2 });
+    strokeLoop?.setVolume(0.15 + loopSquish * 0.55);
+    strokeLoop?.setRate(0.8 + loopSquish * 0.35);
+  } else if (strokeLoop) {
+    strokeLoop.stop();
+    strokeLoop = null;
+  }
+
   brush.update(dt, contact.contact ? contact.squish : 0);
   easel.update(dt);
+  easel.paintSurface.updateFlood(dt);
+  floodBucket.update(dt);
   prints.update(dt);
 
   renderer.render(scene, camera);

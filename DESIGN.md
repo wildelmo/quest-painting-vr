@@ -51,9 +51,12 @@ path, capped at 80/frame. Unity equivalent: blit dabs into a RenderTexture.
   (0.7 s ease-out + wobble), floats in air, grabbable. Release it near the
   gallery wall → snaps flat with a red tack and becomes permanent art.
   Release anywhere else → floats where you left it. No gravity, no mess.
-- Canvas is never cleared destructively (nothing to lose, nothing to cry
-  about). Future: background-color "paint bucket" slider for fresh starts,
-  per Owlchemy's playtest findings.
+- **Fresh start**: a big flood bucket on the floor beside the easel always
+  holds the brush's current color. Dunk the brush in it → the canvas floods
+  with that color in a growing splat (0.55 s), giving background colors and
+  fresh starts per Owlchemy's playtest findings. It lives on the floor away
+  from the canvas so dunking is always deliberate; 1.5 s cooldown.
+- Desktop extra: press S to download the painting as a PNG.
 
 ## Art direction
 
@@ -75,11 +78,13 @@ side; dipping sloshes the surface and squash-bounces the bucket.
 ## Sounds
 
 All CC0, sourced from OpenGameArt (see `public/sounds/CREDITS.md`). Every
-play gets ±12% random pitch so squishes never repeat exactly.
+play gets ±12% random pitch so squishes never repeat exactly. While the brush
+drags on the canvas a looping slosh plays, with volume and pitch riding the
+squish — light touches whisper, hard smooshes glug.
 
 ## Deferred / next phases
 
 - Paint types as dab-parameter presets: watercolor = big feathered low-alpha
   dabs, oil = dense opaque dabs with directional texture. Different easels.
 - Hand tracking, water cup brush wash, paint tubes, multiple rooms, save to
-  PNG, sound for stroke-while-dragging (loop), background-color bucket.
+  PNG from inside VR (desktop S-key save exists).

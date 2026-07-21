@@ -8,13 +8,15 @@ import { BRUSH } from './constants.js';
 // the mouse hit point with a synthetic penetration depth.
 
 export class DesktopInput {
-  constructor(renderer, camera, { canvasMesh, easel, onPaint, onDip, onButton }) {
+  constructor(renderer, camera, { canvasMesh, easel, onPaint, onDip, onButton, floodBucket, onFlood }) {
     this.camera = camera;
     this.canvasMesh = canvasMesh;
     this.easel = easel;
     this.onPaint = onPaint;
     this.onDip = onDip;
     this.onButton = onButton;
+    this.floodBucket = floodBucket;
+    this.onFlood = onFlood;
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
@@ -60,6 +62,10 @@ export class DesktopInput {
     }
     if (this.raycaster.intersectObject(this.easel.button).length) {
       this.onButton();
+      return;
+    }
+    if (this.floodBucket && this.raycaster.intersectObject(this.floodBucket, true).length) {
+      this.onFlood();
       return;
     }
     if (this.raycaster.intersectObject(this.canvasMesh).length) {

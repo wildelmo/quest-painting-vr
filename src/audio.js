@@ -53,4 +53,34 @@ export class Sfx {
       if (object3d) object3d.remove(audio);
     };
   }
+
+  /**
+   * Start `name` looping at `object3d`. Returns a handle with setVolume /
+   * setRate / stop, or null if the buffer hasn't loaded yet (callers just
+   * retry next frame).
+   */
+  startLoop(name, object3d, { volume = 1, rate = 1 } = {}) {
+    const buffer = this.buffers[name];
+    if (!buffer) return null;
+    const audio = object3d
+      ? new THREE.PositionalAudio(this.listener)
+      : new THREE.Audio(this.listener);
+    if (object3d) {
+      audio.setRefDistance(1.2);
+      object3d.add(audio);
+    }
+    audio.setBuffer(buffer);
+    audio.setLoop(true);
+    audio.setVolume(volume);
+    audio.setPlaybackRate(rate);
+    audio.play();
+    return {
+      setVolume: (v) => audio.setVolume(v),
+      setRate: (r) => audio.setPlaybackRate(r),
+      stop: () => {
+        if (audio.isPlaying) audio.stop();
+        if (object3d) object3d.remove(audio);
+      },
+    };
+  }
 }

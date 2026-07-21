@@ -62,6 +62,7 @@ export class PaintSurface {
     quad.position.set(0.5, 0.5, 0);
     this.copyScene.add(quad);
 
+    this.flood = null;
     this.clear(CANVAS.background);
   }
 
@@ -124,6 +125,51 @@ export class PaintSurface {
         r.render(this.stampScene, this.stampCamera);
       }
     });
+  }
+
+  /** Start an animated flood-fill of the whole canvas (fresh-start bucket). */
+  startFlood(colorHex) {
+    this.flood = { color: colorHex, t: 0 };
+  }
+
+  /** Advance the flood animation; call once per frame. */
+  updateFlood(dt) {
+    if (!this.flood) return;
+    this.flood.t += dt / 0.55;
+    const t = Math.min(1, this.flood.t);
+    // A growing splat from low on the canvas that swallows the picture
+    const radius = 0.05 + t * t * 0.95;
+    const uv = { u: 0.5, v: 0.12 };
+    this.stampStroke(uv, uv, radius, this.flood.color, 0.9);
+    if (t >= 1) {
+      // Finish exact: the soft dab edge never quite reaches full coverage
+      this.clear(this.flood.color);
+      this.flood = null;
+    }
+  }
+
+  /** Download the current painting as a PNG (desktop only). */
+  savePNG(filename = 'splat-studio.png') {
+    const { width, height } = this.rt;
+    const pixels = new Uint8Array(width * height * 4);
+    this.renderer.readRenderTargetPixels(this.rt, 0, 0, width, height, pixels);
+    const cnv = document.createElement('canvas');
+    cnv.width = width;
+    cnv.height = height;
+    const ctx = cnv.getContext('2d');
+    const img = ctx.createImageData(width, height);
+    for (let y = 0; y < height; y++) {
+      // GL reads rows bottom-up; PNG wants top-down
+      img.data.set(pixels.subarray(y * width * 4, (y + 1) * width * 4), (height - 1 - y) * width * 4);
+    }
+    ctx.putImageData(img, 0, 0);
+    cnv.toBlob((blob) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }, 'image/png');
   }
 
   /** Copy the current painting into a fresh texture (for peel-off prints). */
