@@ -9,22 +9,30 @@ import { BRUSH, CANVAS } from './constants.js';
 // the Vacation Simulator "transparency gradient" behavior.
 // ─────────────────────────────────────────────────────────────────────────────
 
-function makeDabTexture() {
+function makeDabTexture(stops) {
   // One-time gradient generation on a 2D canvas is fine; it's re-uploaded once.
   const size = 128;
   const cnv = document.createElement('canvas');
   cnv.width = cnv.height = size;
   const ctx = cnv.getContext('2d');
   const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0.0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.62, 'rgba(255,255,255,0.92)');
-  g.addColorStop(1.0, 'rgba(255,255,255,0)');
+  for (const [offset, alpha] of stops) {
+    g.addColorStop(offset, `rgba(255,255,255,${alpha})`);
+  }
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(cnv);
   tex.colorSpace = THREE.NoColorSpace;
   return tex;
 }
+
+// Dab edge profiles, one per paint type: watercolor feathers out, the round
+// brush has a soft-but-solid core, the marker is nearly crisp.
+const DAB_PROFILES = {
+  soft: [[0, 0.65], [0.45, 0.42], [1, 0]],
+  medium: [[0, 1], [0.62, 0.92], [1, 0]],
+  hard: [[0, 1], [0.85, 0.95], [1, 0]],
+};
 
 export class PaintSurface {
   constructor(renderer) {
@@ -46,12 +54,16 @@ export class PaintSurface {
     // reposition for every dab.
     this.stampScene = new THREE.Scene();
     this.stampCamera = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
-    this.dabMaterial = new THREE.MeshBasicMaterial({
-      map: makeDabTexture(),
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-    });
+    this.dabMaterials = {};
+    for (const [name, stops] of Object.entries(DAB_PROFILES)) {
+      this.dabMaterials[name] = new THREE.MeshBasicMaterial({
+        map: makeDabTexture(stops),
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+      });
+    }
+    this.dabMaterial = this.dabMaterials.medium;
     this.dab = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.dabMaterial);
     this.stampScene.add(this.dab);
 
@@ -99,13 +111,15 @@ export class PaintSurface {
   }
 
   /** Stamp a line of dabs from uv A to uv B (each {u,v}), in one RT pass. */
-  stampStroke(from, to, radius, color, alpha) {
+  stampStroke(from, to, radius, color, alpha, { hardness = 'medium', dabSpacing = BRUSH.dabSpacing } = {}) {
     const du = (to.u - from.u) * this.width;
     const dv = (to.v - from.v) * this.height;
     const dist = Math.hypot(du, dv);
-    const spacing = Math.max(radius * BRUSH.dabSpacing, 0.0015);
+    const spacing = Math.max(radius * dabSpacing, 0.0015);
     const steps = Math.min(Math.max(1, Math.ceil(dist / spacing)), BRUSH.maxDabsPerFrame);
 
+    this.dabMaterial = this.dabMaterials[hardness] ?? this.dabMaterials.medium;
+    this.dab.material = this.dabMaterial;
     this.dabMaterial.color.set(color);
     this.dabMaterial.opacity = alpha;
     // Dab is sized in meters, converted to UV units per-axis so strokes stay
@@ -125,6 +139,23 @@ export class PaintSurface {
         r.render(this.stampScene, this.stampCamera);
       }
     });
+  }
+
+  /** A juicy paint-tube splat: one fat blob plus scattered satellites. */
+  stampSplat(u, v, color) {
+    const main = 0.045 + Math.random() * 0.02;
+    const at = { u, v };
+    this.stampStroke(at, at, main, color, 0.95, { hardness: 'hard' });
+    const count = 6 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const d = main * 0.9 + Math.random() * 0.06;
+      const s = {
+        u: u + (Math.cos(ang) * d) / this.width,
+        v: v + (Math.sin(ang) * d) / this.height,
+      };
+      this.stampStroke(s, s, 0.006 + Math.random() * 0.014, color, 0.95, { hardness: 'hard' });
+    }
   }
 
   /** Start an animated flood-fill of the whole canvas (fresh-start bucket). */

@@ -32,6 +32,21 @@ The brush is **fake physics**: a straight line shot at the canvas.
 All tuning constants: `src/constants.js`. Contact math: `src/brushModel.js`
 (one pure function, transcribable to C# verbatim).
 
+### Paint types
+
+Three brushes share the contact model but carry different dab presets
+(`BRUSH_TYPES`) and dab edge profiles (soft / medium / hard textures in
+`paintSurface.js`):
+
+- **round** (red, lives at the easel) — the expressive all-rounder above.
+- **watercolor** (fat blue mop, on the art cart) — long soft bristles, big
+  feathered low-alpha dabs; dwelling layers washes.
+- **marker** (chunky green chisel, on the art cart) — short stiff tip,
+  near-constant width, dense crisp high-alpha dabs.
+
+Each brush keeps its own loaded color and stroke state, so two hands can
+paint with two brushes at once.
+
 ## Canvas rendering
 
 Strokes are soft-edged radial-gradient dabs stamped into a render texture
@@ -41,12 +56,19 @@ path, capped at 80/frame. Unity equivalent: blit dabs into a RenderTexture.
 
 ## Interactions (kid rules)
 
-- **Grab**: grip OR trigger both grab (kids squeeze everything). The brush
-  snaps into a canonical comfortable pose, never an awkward grab offset.
-  Releasing the brush sends it home to its cup.
+- **Grab**: grip OR trigger both grab (kids squeeze everything). Brushes and
+  tubes snap into a canonical comfortable pose, never an awkward grab offset.
+  Releasing sends the object home to its pot / parking spot. Experimental:
+  with controllers down, tracked bare hands can pinch (thumb + index) to
+  grab; tracked hands render as simple sphere joints.
 - **Color**: dunk the brush tip into a paint bucket. The paint sloshes and the
   bucket squash-bounces, wet-squish sound, haptic thump, whole bristle tip
   shows the color. No UI.
+- **Wash**: dunk any brush in the art cart's water cup — the water sloshes
+  and the brush comes out clean, painting paper color (a soft eraser).
+- **Splat**: grab a squeeze tube from the art cart and smack it against the
+  canvas — a fat splat of its color with scattered satellite droplets
+  (0.5 s cooldown per tube). Tubes are single-color and never run out.
 - **Print**: smack the big green button → the painting peels off the canvas
   (0.7 s ease-out + wobble), floats in air, grabbable. Release it near the
   gallery wall → snaps flat with a red tack and becomes permanent art.
@@ -84,7 +106,9 @@ squish — light touches whisper, hard smooshes glug.
 
 ## Deferred / next phases
 
-- Paint types as dab-parameter presets: watercolor = big feathered low-alpha
-  dabs, oil = dense opaque dabs with directional texture. Different easels.
-- Hand tracking, water cup brush wash, paint tubes, multiple rooms, save to
-  PNG from inside VR (desktop S-key save exists).
+- Multiple rooms / different easels per paint type.
+- Save to PNG from inside VR (desktop S-key save exists).
+- Hand tracking polish: pinch-grab is in but untested on-device; needs a
+  Quest pass for joint-attach pose tuning.
+- Directional oil-paint dab texture (marker currently covers the dense-
+  opaque niche).

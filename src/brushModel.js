@@ -23,13 +23,15 @@ const _quat = new THREE.Quaternion();
  * @param canvasMesh Plane mesh, local XY = surface, +Z faces the painter.
  * @param size      { width, height } of the canvas in meters.
  * @param out       Result object, reused to avoid per-frame allocation.
+ * @param params    Dab-parameter preset (a BRUSH_TYPES entry); defaults to
+ *                  the base BRUSH tuning.
  * @returns out = { contact, u, v, squish, radius, alpha }
  */
-export function computeBrushContact(brushObj, canvasMesh, size, out) {
+export function computeBrushContact(brushObj, canvasMesh, size, out, params = BRUSH) {
   brushObj.getWorldPosition(_base);
   brushObj.getWorldQuaternion(_quat);
   _dir.set(0, 0, -1).applyQuaternion(_quat);
-  _tip.copy(_base).addScaledVector(_dir, BRUSH.bristleLength);
+  _tip.copy(_base).addScaledVector(_dir, params.bristleLength);
 
   // Into canvas-local space, where the surface is z=0 and the painter is at z>0
   canvasMesh.worldToLocal(_base);
@@ -37,10 +39,10 @@ export function computeBrushContact(brushObj, canvasMesh, size, out) {
 
   const halfW = size.width / 2;
   const halfH = size.height / 2;
-  const margin = BRUSH.maxRadius;
+  const margin = params.maxRadius;
 
   const touching =
-    _tip.z < BRUSH.touchEpsilon &&
+    _tip.z < params.touchEpsilon &&
     _base.z > 0.015 && // base still in front: you can't paint through the canvas
     Math.abs(_tip.x) < halfW + margin &&
     Math.abs(_tip.y) < halfH + margin;
@@ -51,16 +53,16 @@ export function computeBrushContact(brushObj, canvasMesh, size, out) {
     return out;
   }
 
-  const penetration = Math.max(0, BRUSH.touchEpsilon - _tip.z);
-  const squish = Math.min(1, penetration / BRUSH.maxSquishDepth);
-  const shaped = Math.pow(squish, BRUSH.radiusCurve);
+  const penetration = Math.max(0, params.touchEpsilon - _tip.z);
+  const squish = Math.min(1, penetration / params.maxSquishDepth);
+  const shaped = Math.pow(squish, params.radiusCurve);
 
   out.contact = true;
   out.u = _tip.x / size.width + 0.5;
   out.v = _tip.y / size.height + 0.5;
   out.squish = squish;
-  out.radius = BRUSH.minRadius + (BRUSH.maxRadius - BRUSH.minRadius) * shaped;
-  out.alpha = BRUSH.minAlpha + (BRUSH.maxAlpha - BRUSH.minAlpha) * squish;
+  out.radius = params.minRadius + (params.maxRadius - params.minRadius) * shaped;
+  out.alpha = params.minAlpha + (params.maxAlpha - params.minAlpha) * squish;
   return out;
 }
 

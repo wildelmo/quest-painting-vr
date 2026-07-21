@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { HAPTICS } from './constants.js';
+import { HAPTICS, PAINT_COLORS } from './constants.js';
 import { buildRoom } from './room.js';
 import { Easel } from './easel.js';
 import { Brush } from './brush.js';
 import { computeBrushContact, makeContactResult } from './brushModel.js';
 import { PrintManager } from './prints.js';
 import { FloodBucket } from './floodBucket.js';
+import { SideTable, WASH_COLOR } from './sideTable.js';
+import { PaintTube, TUBE_PARAMS } from './paintTube.js';
 import { VrInput } from './vrInput.js';
 import { DesktopInput } from './desktopInput.js';
 import { Sfx } from './audio.js';
@@ -37,49 +39,82 @@ const easel = new Easel(renderer);
 easel.position.set(0, 0, -0.9); // arm's reach from room center
 scene.add(easel);
 
-const brush = new Brush();
-brush.userData.grabbable = true;
-brush.userData.snapToHand = true;
-sendBrushHome();
-scene.add(brush);
+// The art cart: watercolor + marker pots, wash cup, squeeze tubes
+const sideTable = new SideTable();
+sideTable.position.set(1.05, 0, -0.72);
+sideTable.rotation.y = -0.35;
+scene.add(sideTable);
 
-// Fresh-start bucket on the floor beside the easel: it mirrors the brush's
-// color; dunk the brush in it to flood the whole canvas with that color
-const floodBucket = new FloodBucket('#' + brush.color.getHexString());
+// Three paint types, each its own grabbable brush living in its own pot
+const brushes = [new Brush('round'), new Brush('watercolor'), new Brush('marker')];
+const tubes = [PAINT_COLORS[0], PAINT_COLORS[2], PAINT_COLORS[4], PAINT_COLORS[3]].map(
+  (hex) => new PaintTube(hex)
+);
+const homes = new Map([
+  [brushes[0], easel.brushHome],
+  [brushes[1], sideTable.brushHomes[0]],
+  [brushes[2], sideTable.brushHomes[1]],
+  ...tubes.map((t, i) => [t, sideTable.tubeHomes[i]]),
+]);
+
+function sendHome(obj) {
+  const home = homes.get(obj);
+  if (!home) return;
+  home.getWorldPosition(obj.position);
+  home.getWorldQuaternion(obj.quaternion);
+}
+
+for (const b of brushes) {
+  b.userData.grabbable = true;
+  b.userData.snapToHand = true;
+  b.contact = makeContactResult();
+  b.dipCooldown = 0;
+  scene.add(b);
+  sendHome(b);
+}
+for (const t of tubes) {
+  t.contact = makeContactResult();
+  t.cooldown = 0;
+  scene.add(t);
+  sendHome(t);
+}
+
+// Fresh-start bucket on the floor beside the easel: it mirrors the last
+// loaded color; dunk a brush in it to flood the whole canvas with that color
+const floodBucket = new FloodBucket('#' + brushes[0].color.getHexString());
 floodBucket.position.set(-0.85, 0, -0.5);
 scene.add(floodBucket);
 
 const prints = new PrintManager(scene, galleryWall);
 const sfx = new Sfx(camera);
 
-function sendBrushHome() {
-  easel.brushHome.getWorldPosition(brush.position);
-  easel.brushHome.getWorldQuaternion(brush.quaternion);
-}
-
 // ── Painting state ───────────────────────────────────────────────────────────
-const contact = makeContactResult();
-const lastUV = { u: 0, v: 0 };
-let wasPainting = false;
-let dipCooldown = 0;
 let buttonCooldown = 0;
 let floodCooldown = 0;
 let strokeLoop = null;
 
-function setBrushColor(hex) {
+// Desktop paints with one brush at a time; 1/2/3 switch it
+let activeBrushIndex = 0;
+const activeBrush = () => brushes[activeBrushIndex];
+
+function setBrushColor(brush, hex) {
   brush.setColor(hex);
   floodBucket.setColor(hex);
 }
 
-function applyStroke(c, isStart) {
+function applyStroke(brush, c, isStart) {
+  const s = brush.stroke;
   if (isStart) {
-    lastUV.u = c.u;
-    lastUV.v = c.v;
+    s.lastUV.u = c.u;
+    s.lastUV.v = c.v;
     sfx.play('stroke', easel.canvasMesh, { volume: 0.5 + c.squish * 0.5 });
   }
-  easel.paintSurface.stampStroke(lastUV, c, c.radius, brush.color, c.alpha);
-  lastUV.u = c.u;
-  lastUV.v = c.v;
+  easel.paintSurface.stampStroke(s.lastUV, c, c.radius, brush.color, c.alpha, {
+    hardness: brush.params.hardness,
+    dabSpacing: brush.params.dabSpacing,
+  });
+  s.lastUV.u = c.u;
+  s.lastUV.v = c.v;
 }
 
 function doPrint() {
@@ -92,27 +127,43 @@ function doPrint() {
   sfx.play('peel', easel.canvasMesh);
 }
 
-function doFlood() {
+function doFlood(brush) {
   if (floodCooldown > 0) return;
   floodCooldown = 1.5;
+  floodBucket.setColor('#' + brush.color.getHexString());
   floodBucket.splash();
   easel.paintSurface.startFlood('#' + brush.color.getHexString());
   sfx.play('dip', floodBucket, { volume: 1, rate: 0.7 });
 }
 
+function doWash(brush) {
+  setBrushColor(brush, WASH_COLOR);
+  sideTable.splashWater();
+  sfx.play('dip', sideTable.water, { rate: 1.25 });
+}
+
+function doSplat(tube, u, v) {
+  easel.paintSurface.stampSplat(u, v, tube.hex);
+  tube.squirt();
+  tube.cooldown = 0.5;
+  sfx.play('pop', easel.canvasMesh, { rate: 0.8 });
+}
+
 // ── Input ────────────────────────────────────────────────────────────────────
 const vr = new VrInput(renderer, scene, {
-  grabbables: () => [brush, ...prints.prints.map((p) => p.group)],
+  grabbables: () => [...brushes, ...tubes, ...prints.prints.map((p) => p.group)],
   onGrab: (obj, hand) => {
     vr.pulse(hand, 0.4, 30);
-    if (obj !== brush) sfx.play('peel', obj, { volume: 0.4 });
+    if (obj.userData.print) sfx.play('peel', obj, { volume: 0.4 });
   },
   onRelease: (obj, hand) => {
-    if (obj === brush) {
-      sendBrushHome();
-      wasPainting = false;
-      contact.contact = false;
-      contact.squish = 0;
+    if (obj instanceof Brush || obj.userData.tube) {
+      sendHome(obj);
+      if (obj.stroke) obj.stroke.wasPainting = false;
+      if (obj.contact) {
+        obj.contact.contact = false;
+        obj.contact.squish = 0;
+      }
       sfx.play('tack', easel.canvasMesh, { volume: 0.3 });
     } else if (obj.userData.print) {
       if (prints.release(obj)) {
@@ -126,92 +177,115 @@ const vr = new VrInput(renderer, scene, {
 const desktop = new DesktopInput(renderer, camera, {
   canvasMesh: easel.canvasMesh,
   easel,
+  sideTable,
+  tubes,
+  floodBucket,
+  getBrush: activeBrush,
   onPaint: (c, isStart) => {
-    applyStroke(c, isStart || !wasPainting);
-    wasPainting = true;
+    const b = activeBrush();
+    applyStroke(b, c, isStart || !b.stroke.wasPainting);
+    b.stroke.wasPainting = true;
   },
   onDip: (hex) => {
-    setBrushColor(hex);
+    setBrushColor(activeBrush(), hex);
     sfx.play('dip', easel.palette);
   },
+  onWash: () => doWash(activeBrush()),
+  onTubeSplat: (tube) => {
+    if (tube.cooldown <= 0) doSplat(tube, 0.3 + Math.random() * 0.4, 0.3 + Math.random() * 0.4);
+  },
   onButton: doPrint,
-  floodBucket,
-  onFlood: doFlood,
+  onFlood: () => doFlood(activeBrush()),
 });
 
-// Desktop: S saves the painting as a PNG (no keyboard in the headset)
+// Desktop keys: 1/2/3 pick the brush, S saves the painting as a PNG
 window.addEventListener('keydown', (e) => {
-  if ((e.key === 's' || e.key === 'S') && !renderer.xr.isPresenting) {
-    easel.paintSurface.savePNG();
-  }
+  if (renderer.xr.isPresenting) return;
+  if (e.key === 's' || e.key === 'S') easel.paintSurface.savePNG();
+  const idx = ['1', '2', '3'].indexOf(e.key);
+  if (idx >= 0) activeBrushIndex = idx;
 });
 
 // ── Frame loop ───────────────────────────────────────────────────────────────
 const clock = new THREE.Clock();
 const tipWorld = new THREE.Vector3();
 const tipForward = new THREE.Vector3();
-const brushQuat = new THREE.Quaternion();
+const heldQuat = new THREE.Quaternion();
 
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
-  dipCooldown = Math.max(0, dipCooldown - dt);
   buttonCooldown = Math.max(0, buttonCooldown - dt);
   floodCooldown = Math.max(0, floodCooldown - dt);
+  for (const b of brushes) b.dipCooldown = Math.max(0, b.dipCooldown - dt);
+  for (const t of tubes) t.cooldown = Math.max(0, t.cooldown - dt);
 
-  const holdingHand = vr.handHolding(brush);
-  if (holdingHand) {
-    brush.visible = true;
-    computeBrushContact(brush, easel.canvasMesh, easel.paintSurface, contact);
+  let anyVrPainting = false;
+  let loopSquish = 0;
 
-    if (contact.contact) {
-      applyStroke(contact, !wasPainting);
-      vr.pulse(holdingHand, HAPTICS.strokeBase + HAPTICS.strokeScale * contact.squish, 30);
-      wasPainting = true;
-    } else {
-      wasPainting = false;
-    }
+  for (const hand of vr.hands) {
+    const held = hand.held;
+    if (!held) continue;
 
-    // Palette dipping + button pressing use the brush tip position
-    brush.getWorldPosition(tipWorld);
-    brush.getWorldQuaternion(brushQuat);
-    tipForward.set(0, 0, -1).applyQuaternion(brushQuat);
-    tipWorld.addScaledVector(tipForward, 0.06);
+    if (held instanceof Brush) {
+      computeBrushContact(held, easel.canvasMesh, easel.paintSurface, held.contact, held.params);
+      if (held.contact.contact) {
+        applyStroke(held, held.contact, !held.stroke.wasPainting);
+        vr.pulse(hand, HAPTICS.strokeBase + HAPTICS.strokeScale * held.contact.squish, 30);
+        held.stroke.wasPainting = true;
+        anyVrPainting = true;
+        loopSquish = Math.max(loopSquish, held.contact.squish);
+      } else {
+        held.stroke.wasPainting = false;
+      }
 
-    if (dipCooldown <= 0) {
-      const hex = easel.palette.tryDip(tipWorld);
-      if (hex) {
-        dipCooldown = 0.35;
-        setBrushColor(hex);
-        sfx.play('dip', easel.palette);
-        vr.pulse(holdingHand, HAPTICS.dip, 60);
+      // Dips, washes, dunks, and button presses use the bristle-tip position
+      held.getWorldPosition(tipWorld);
+      held.getWorldQuaternion(heldQuat);
+      tipForward.set(0, 0, -1).applyQuaternion(heldQuat);
+      tipWorld.addScaledVector(tipForward, held.params.bristleLength * 0.85);
+
+      if (held.dipCooldown <= 0) {
+        const hex = easel.palette.tryDip(tipWorld);
+        if (hex) {
+          held.dipCooldown = 0.35;
+          setBrushColor(held, hex);
+          sfx.play('dip', easel.palette);
+          vr.pulse(hand, HAPTICS.dip, 60);
+        } else if (sideTable.isWashing(tipWorld)) {
+          held.dipCooldown = 0.5;
+          doWash(held);
+          vr.pulse(hand, HAPTICS.dip, 60);
+        } else if (floodCooldown <= 0 && floodBucket.isDunking(tipWorld)) {
+          doFlood(held);
+          vr.pulse(hand, HAPTICS.dip, 80);
+        }
+      }
+      if (buttonCooldown <= 0 && easel.isPressingButton(tipWorld)) doPrint();
+    } else if (held.userData.tube) {
+      // Smack a squeeze tube against the canvas → splat!
+      computeBrushContact(held, easel.canvasMesh, easel.paintSurface, held.contact, TUBE_PARAMS);
+      if (held.cooldown <= 0 && held.contact.contact) {
+        doSplat(held, held.contact.u, held.contact.v);
+        vr.pulse(hand, 0.9, 60);
       }
     }
-    if (buttonCooldown <= 0 && easel.isPressingButton(tipWorld)) doPrint();
-    if (floodCooldown <= 0 && floodBucket.isDunking(tipWorld)) {
-      doFlood();
-      vr.pulse(holdingHand, HAPTICS.dip, 80);
-    }
-  } else if (!renderer.xr.isPresenting) {
-    // Desktop: nothing to do, painting is mouse-driven
-  } else {
-    wasPainting = false;
   }
 
   // Empty-handed button smacks
   for (const hand of vr.hands) {
     if (hand.held) continue;
-    hand.grip.getWorldPosition(tipWorld);
+    vr.grabPoint(hand, tipWorld);
     if (buttonCooldown <= 0 && easel.isPressingButton(tipWorld)) {
       doPrint();
       vr.pulse(hand, HAPTICS.button, 60);
     }
   }
 
-  // Looping slosh while the brush is dragging on the canvas, pitch and
-  // volume riding the squish (desktop uses its synthetic squish levels)
-  const paintingNow = (holdingHand && contact.contact) || (!renderer.xr.isPresenting && desktop.painting);
-  const loopSquish = holdingHand ? contact.squish : (desktop.fat ? 0.85 : 0.35);
-  if (paintingNow) {
+  // Looping slosh while any brush drags on the canvas, pitch and volume
+  // riding the squish (desktop uses its synthetic squish levels)
+  const desktopPainting = !renderer.xr.isPresenting && desktop.painting;
+  if (desktopPainting) loopSquish = Math.max(loopSquish, desktop.fat ? 0.85 : 0.35);
+  if (anyVrPainting || desktopPainting) {
     if (!strokeLoop) strokeLoop = sfx.startLoop('stroke', easel.canvasMesh, { volume: 0.2 });
     strokeLoop?.setVolume(0.15 + loopSquish * 0.55);
     strokeLoop?.setRate(0.8 + loopSquish * 0.35);
@@ -220,10 +294,15 @@ renderer.setAnimationLoop(() => {
     strokeLoop = null;
   }
 
-  brush.update(dt, contact.contact ? contact.squish : 0);
+  for (const b of brushes) {
+    const holding = vr.handHolding(b);
+    b.update(dt, holding && b.contact.contact ? b.contact.squish : 0);
+  }
+  for (const t of tubes) t.update(dt);
   easel.update(dt);
   easel.paintSurface.updateFlood(dt);
   floodBucket.update(dt);
+  sideTable.update(dt);
   prints.update(dt);
 
   renderer.render(scene, camera);
