@@ -25,6 +25,54 @@ export const BRUSH = {
   jiggleMaxAngle: 0.45,    // radians, max visual tip deflection
 };
 
+// Paint types = dab-parameter presets. Same contact math, different feel:
+// watercolor lays big feathered translucent washes, the marker draws dense
+// crisp constant-width lines, the round brush is the expressive all-rounder.
+// `hardness` picks the dab texture profile in paintSurface.js.
+export const BRUSH_TYPES = {
+  round: {
+    ...BRUSH,
+    key: 'round',
+    hardness: 'medium',
+    handleColor: '#ff3b30',
+    stripeColor: '#ff9ecb',
+  },
+  watercolor: {
+    ...BRUSH,
+    key: 'watercolor',
+    bristleLength: 0.075,
+    maxSquishDepth: 0.06,
+    minRadius: 0.012,
+    maxRadius: 0.05,
+    minAlpha: 0.1,
+    maxAlpha: 0.38,
+    radiusCurve: 0.7,
+    dabSpacing: 0.3,
+    squashAmount: 0.7,
+    flareAmount: 1.1,
+    hardness: 'soft',
+    handleColor: '#18b4ff',
+    stripeColor: '#fdf8ee',
+  },
+  marker: {
+    ...BRUSH,
+    key: 'marker',
+    bristleLength: 0.05,
+    maxSquishDepth: 0.035,
+    minRadius: 0.012,
+    maxRadius: 0.02,
+    minAlpha: 0.9,
+    maxAlpha: 1.0,
+    radiusCurve: 1.0,
+    dabSpacing: 0.22,
+    squashAmount: 0.35,
+    flareAmount: 0.3,
+    hardness: 'hard',
+    handleColor: '#1fd75c',
+    stripeColor: '#33343a',
+  },
+};
+
 export const CANVAS = {
   width: 0.62,             // meters
   height: 0.48,

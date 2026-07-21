@@ -1,8 +1,11 @@
 import * as THREE from 'three';
+import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
 
 // Controller input, kid-proofed: BOTH grip and trigger grab (kids squeeze
 // everything), grabbing snaps the brush into a natural in-hand pose, and
 // hands render as chunky white cartoon gloves. Haptics helpers included.
+// Experimental: bare-hand tracking — put the controllers down and pinch
+// (thumb + index) to grab; tracked hands render as simple sphere joints.
 
 function makeGlove() {
   const glove = new THREE.Group();
@@ -55,11 +58,34 @@ export class VrInput {
 
       this.hands.push(hand);
     }
+
+    // Tracked hands (no controllers): pinch = grab. These are extra pseudo-
+    // hands alongside the controller pair; whichever the headset is actually
+    // tracking delivers events.
+    const handFactory = new XRHandModelFactory();
+    for (let i = 0; i < 2; i++) {
+      const xrHand = renderer.xr.getHand(i);
+      xrHand.add(handFactory.createHandModel(xrHand, 'spheres'));
+      scene.add(xrHand);
+      const hand = { grip: xrHand, glove: null, held: null, inputSource: null, tracked: true };
+      xrHand.addEventListener('connected', (e) => { hand.inputSource = e.data; });
+      xrHand.addEventListener('disconnected', () => { hand.inputSource = null; });
+      xrHand.addEventListener('pinchstart', () => this._tryGrab(hand));
+      xrHand.addEventListener('pinchend', () => this._release(hand));
+      this.hands.push(hand);
+    }
+  }
+
+  /** Where this hand grabs/presses from: controller grip, or index fingertip. */
+  grabPoint(hand, out) {
+    const tipJoint = hand.tracked && hand.grip.joints?.['index-finger-tip'];
+    (tipJoint || hand.grip).getWorldPosition(out);
+    return out;
   }
 
   _tryGrab(hand) {
     if (hand.held) return;
-    hand.grip.getWorldPosition(this._tmp);
+    this.grabPoint(hand, this._tmp);
     let best = null;
     let bestDist = 0.16; // grab radius
     for (const obj of this.grabbables()) {
@@ -79,7 +105,7 @@ export class VrInput {
     } else {
       hand.grip.attach(best); // prints keep their relative pose for placement
     }
-    hand.glove.visible = false;
+    if (hand.glove) hand.glove.visible = false;
     this.onGrab?.(best, hand);
   }
 
@@ -88,7 +114,7 @@ export class VrInput {
     const obj = hand.held;
     hand.held = null;
     obj.userData.held = false;
-    hand.glove.visible = true;
+    if (hand.glove) hand.glove.visible = true;
     this.scene.attach(obj);
     this.onRelease?.(obj, hand);
   }
